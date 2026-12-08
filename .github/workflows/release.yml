@@ -1,0 +1,38 @@
+name: Publish Doppio release
+
+on:
+  repository_dispatch:
+    types: [prepare-doppio-release, publish-doppio-release]
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      EVENT: ${{ github.event.action }}
+      TAG: ${{ github.event.client_payload.tag }}
+    steps:
+      - name: Prepare or publish release as GitHub Actions
+        shell: bash
+        run: |
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "Invalid release tag: $TAG" >&2; exit 1; }
+          version="${TAG#v}"
+          case "$EVENT" in
+            prepare-doppio-release)
+              if ! gh release view "$TAG" >/dev/null 2>&1; then
+                gh release create "$TAG" --draft --target "$GITHUB_SHA" \
+                  --title "Doppio $version" \
+                  --notes "Doppio $version — see https://github.com/ihavespoons/doppio for details."
+              fi
+              ;;
+            publish-doppio-release)
+              gh release view "$TAG" --json author,assets | jq -e --arg name "Doppio-${version}.dmg" '
+                .author.login == "github-actions[bot]" and any(.assets[]; .name == $name and .state == "uploaded")
+              ' >/dev/null
+              gh release edit "$TAG" --draft=false
+              ;;
+          esac
